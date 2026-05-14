@@ -4,43 +4,61 @@
 # Run it like this:
 # docker run -p 80:80 -v /absolute/location/of/your/export.zip:/home/specify/webportal-installer/specify_exports/export.zip webportal-service:improve-build
 
-
-
-FROM ubuntu:20.04 as specify_base_ubuntu
+FROM ubuntu:24.04
 
 LABEL maintainer="Specify Collections Consortium <github.com/specify>"
 
-ENV DEBIAN_FRONTEND=noninteractive
-
-# Get Ubuntu packages
+# Install system packages
 RUN apt-get update && apt-get -y install \
-   curl \
-   default-jre \
-        git \
-   lsof \
-   make \
-   python2 \
-   python-lxml \
-   unzip \
-   wget && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
+        nginx \
+        unzip \
+        curl \
+        wget \
+        python3 \
+        python3-lxml \
+        make \
+        lsof \
+        openjdk-17-jre-headless \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
-FROM specify_base_ubuntu as webportal
+# Create 'specify' group and user if they don't already exist
+RUN groupadd specify || true \
+ && useradd -r -g specify specify || true
 
-# Get Web Portal
-COPY . /home/specify/webportal-installer
-WORKDIR /home/specify/webportal-installer/
+# Create application directory and set ownership
+RUN mkdir -p /home/specify/webportal-installer \
+    && chown specify:specify -R /home/specify
 
-# Build the Solr app
-RUN cd /home/specify/webportal-installer/  && make clean-all && make build-all
+# Copy application code as the unprivileged 'specify' user
+USER specify
+COPY --chown=specify:specify . /home/specify/webportal-installer
+WORKDIR /home/specify/webportal-installer
+EXPOSE 80
 
-# Run Solr in foreground
-# Give Solr time to get up and running
-# Import .zip file
-CMD ./build/bin/solr start -force -p 8983 \
-   && sleep 10 \
-   && make load-data \
-   # && ./build/bin/solr create_core -c herbarium -p 8983 -force \
-   # && curl 'http://localhost:8983/solr/herbarium/update?commit=true' --data-binary @./build/cores/herbarium/PortalFiles/PortalData.csv  -H 'Content-type:application/csv' \
-   && sleep infinity
+# Switch back to root for system configuration
+USER root
+
+# Configure nginx
+COPY webportal-nginx.conf /etc/nginx/sites-available/webportal-nginx.conf
+RUN rm /etc/nginx/sites-enabled/default \
+    && ln -s /etc/nginx/sites-available/webportal-nginx.conf /etc/nginx/sites-enabled/ \
+    && service nginx stop
+
+# Redirect nginx logs to Docker stdout/stderr
+RUN ln -sf /dev/stderr /var/log/nginx/error.log \
+    && ln -sf /dev/stdout /var/log/nginx/access.log
+
+# Default command:
+# 1. Clean & build your Solr-based portal
+# 2. Start Solr and wait 20s
+# 3. Import CSV into Solr
+# 4. Launch nginx in foreground
+CMD ["sh","-c", "\
+    make clean-all && \
+    make build-all && \
+    ./build/bin/solr start -force && \
+    sleep 20 && \
+    make load-data || true && \
+    nginx -g 'daemon off;' \
+"]

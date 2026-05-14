@@ -6,3 +6,5 @@
 
 /.lastupdate
 /example.crontab
+
+.DS_Store
