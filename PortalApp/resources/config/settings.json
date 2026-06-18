@@ -6,7 +6,7 @@
     "imageViewSize": 600,
     "imageInfoFlds": "",
     "portalInstance": "spwp",
-    "imageBaseUrl": "https://biodis-assets.ksulib.net/",
+    "imageBaseUrl": "https://assets.biodis.k-state.edu/",
     "collectionName": "Collection1",
     "defInitialView": "grid",
     "defMapType": "roadmap",
